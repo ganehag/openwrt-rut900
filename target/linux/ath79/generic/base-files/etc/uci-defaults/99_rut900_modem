@@ -1,0 +1,74 @@
+#!/bin/sh
+
+. /lib/functions.sh
+. /lib/functions/system.sh
+
+board="$(board_name)"
+wan_zone=""
+sim_switch_present=0
+
+find_wan_zone() {
+	local cfg="$1"
+	local name
+
+	config_get name "$cfg" name
+	[ "$name" = "wan" ] && wan_zone="$cfg"
+}
+
+find_sim_switch() {
+	local cfg="$1"
+	local name
+	local gpio_pin
+
+	config_get name "$cfg" name
+	config_get gpio_pin "$cfg" gpio_pin
+
+	[ "$gpio_pin" = "542" ] || return 0
+
+	sim_switch_present=1
+
+	[ "$name" = "SIM1 selected (SIM2 when off)" ] || {
+		uci set "system.$cfg.name=SIM1 selected (SIM2 when off)"
+	}
+}
+
+[ "$board" = "teltonika,rut900" ] || exit 0
+
+if ! uci -q get network.modem >/dev/null; then
+	uci batch <<-EOF
+		set network.modem=interface
+		set network.modem.proto='3g'
+		set network.modem.device='/dev/ttyACM0'
+		set network.modem.service='umts'
+		set network.modem.apn='internet'
+		set network.modem.dialnumber='*99#'
+		set network.modem.metric='20'
+		set network.modem.delegate='0'
+		set network.modem.auto='0'
+	EOF
+fi
+
+config_load firewall
+config_foreach find_wan_zone zone
+
+config_load system
+config_foreach find_sim_switch gpio_switch
+
+if [ -n "$wan_zone" ] && ! uci -q show "firewall.$wan_zone" | grep -q "network=.*modem"; then
+	uci add_list "firewall.$wan_zone.network=modem"
+fi
+
+if [ "$sim_switch_present" -eq 0 ]; then
+	uci -q batch <<-EOF
+		add system gpio_switch
+		set system.@gpio_switch[-1].name='SIM1 selected (SIM2 when off)'
+		set system.@gpio_switch[-1].gpio_pin='542'
+		set system.@gpio_switch[-1].value='1'
+	EOF
+fi
+
+uci commit network
+uci commit firewall
+uci commit system
+
+exit 0

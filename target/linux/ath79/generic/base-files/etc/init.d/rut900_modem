@@ -1,0 +1,64 @@
+#!/bin/sh /etc/rc.common
+
+START=21
+STOP=97
+
+RUT900_BOARD="teltonika,rut900"
+GPIO_MON="547"
+GPIO_MRST="548"
+USB_DEV="1b000000.usb"
+
+is_rut900() {
+	[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = "$RUT900_BOARD" ]
+}
+
+gpio_set() {
+	local gpio="$1"
+	local value="$2"
+	local path="/sys/class/gpio/gpio${gpio}"
+
+	[ -d "$path" ] || echo "$gpio" >/sys/class/gpio/export 2>/dev/null
+	[ -d "$path" ] || sleep 1
+	[ -d "$path" ] || return 1
+
+	if [ -e "${path}/direction" ]; then
+		[ "$value" = "1" ] && echo high >"${path}/direction" || echo low >"${path}/direction"
+	else
+		echo "$value" >"${path}/value"
+	fi
+}
+
+usb_reload() {
+	local driver="/sys/bus/platform/drivers/ehci-platform"
+
+	if [ -e "${driver}/${USB_DEV}" ] && [ -e "${driver}/unbind" ] && [ -e "${driver}/bind" ]; then
+		echo "$USB_DEV" >"${driver}/unbind" 2>/dev/null
+		sleep 1
+		echo "$USB_DEV" >"${driver}/bind" 2>/dev/null
+		return 0
+	fi
+
+	rmmod ehci-platform 2>/dev/null
+	sleep 1
+	modprobe ehci-platform 2>/dev/null
+}
+
+start() {
+	is_rut900 || return 0
+
+	logger -t rut900_modem "bringing modem control lines up"
+	gpio_set "$GPIO_MON" 1 || return 1
+	gpio_set "$GPIO_MRST" 0 || return 1
+
+	# Old Teltonika firmware waited before loading EHCI so the Telit modem could power up.
+	sleep 8
+	usb_reload
+}
+
+stop() {
+	is_rut900 || return 0
+
+	logger -t rut900_modem "bringing modem control lines down"
+	gpio_set "$GPIO_MON" 0
+	gpio_set "$GPIO_MRST" 1
+}
