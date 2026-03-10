@@ -1,0 +1,44 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=10
+USE_PROCD=1
+
+SIM_GPIO=542
+STATE_FILE=/var/run/rut900_sim_sel.state
+
+is_rut900() {
+	[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = "teltonika,rut900" ]
+}
+
+service_triggers() {
+	procd_add_reload_trigger system
+}
+
+start_service() {
+	is_rut900 || return 0
+	[ -e "/sys/class/gpio/gpio${SIM_GPIO}/value" ] || return 0
+
+	procd_open_instance
+	procd_set_param command /bin/sh -c '
+		last=""
+		[ -f "'"$STATE_FILE"'" ] && last="$(cat "'"$STATE_FILE"'" 2>/dev/null)"
+		while true; do
+			current="$(cat /sys/class/gpio/gpio'"$SIM_GPIO"'/value 2>/dev/null)"
+			if [ -n "$current" ]; then
+				if [ -z "$last" ]; then
+					last="$current"
+					echo "$current" > "'"$STATE_FILE"'"
+				elif [ "$current" != "$last" ]; then
+					logger -t rut900_simwatch "SIM select changed to $current, restarting modem"
+					echo "$current" > "'"$STATE_FILE"'"
+					last="$current"
+					/etc/init.d/rut900_modem restart
+				fi
+			fi
+			sleep 2
+		done
+	'
+	procd_set_param respawn
+	procd_close_instance
+}

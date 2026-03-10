@@ -53,6 +53,9 @@ teltonika,rut230-v1)
 	ucidef_add_gpio_switch "modem_pwr" "Modem power" "531" "1"
 	ucidef_add_gpio_switch "modem_rst" "Modem reset" "530" "0"
 	;;
+teltonika,rut900)
+	ucidef_add_gpio_switch "sim1_selected" "SIM1 selected (SIM2 when off)" "542" "1"
+	;;
 teltonika,rut955)
 	ucidef_add_gpio_switch "sim_sel" "SIM select" "542" "1"
 	ucidef_add_gpio_switch "DOUT1" "DOUT1 (OC)" "543" "0"
